@@ -29,7 +29,7 @@ export const CvAndSourcesView: React.FC<CvAndSourcesViewProps> = ({
   );
   const [location, setLocation] = useState(savedPrefs?.location ?? '');
   const [sources, setSources] = useState<string[]>(
-    savedPrefs?.sources ?? ['remotive', 'arbeitnow', 'jobicy']
+    savedPrefs?.sources ?? ['remotive', 'remoteok', 'arbeitnow', 'jobicy']
   );
   const [syncing, setSyncing] = useState(false);
 
@@ -119,7 +119,7 @@ export const CvAndSourcesView: React.FC<CvAndSourcesViewProps> = ({
         sources,
         query,
         location,
-        limit: 20,
+        limit: 40,
         replacePending: true,
       });
       const errKeys = Object.keys(res.errors);
@@ -176,6 +176,7 @@ export const CvAndSourcesView: React.FC<CvAndSourcesViewProps> = ({
 
   const availableSources = [
     { id: 'remotive', label: 'Remotive' },
+    { id: 'remoteok', label: 'RemoteOK' },
     { id: 'arbeitnow', label: 'Arbeitnow' },
     { id: 'jobicy', label: 'Jobicy' },
     { id: 'adzuna', label: 'Adzuna (España)' },

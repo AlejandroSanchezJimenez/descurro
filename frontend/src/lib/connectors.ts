@@ -15,32 +15,38 @@ function stripHtml(html: string): string {
   return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
-export async function fetchRemotiveJobs(query: string, limit = 20): Promise<RawJob[]> {
-  const params = new URLSearchParams({ limit: String(Math.min(limit, 50)) });
-  if (query.trim()) params.set('search', query.trim());
+export async function fetchRemotiveJobs(query: string, limit = 40): Promise<RawJob[]> {
+  const terms = query
+    .trim()
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .slice(0, 4);
 
-  const res = await fetch(`https://remotive.com/api/remote-jobs?${params.toString()}`);
-  if (!res.ok) throw new Error(`Remotive HTTP ${res.status}`);
-  let data = await res.json();
-  let rawList: Record<string, unknown>[] = data.jobs ?? [];
+  const searchTerms = terms.length > 0 ? terms : [''];
+  const responses = await Promise.all(
+    searchTerms.map(async (term) => {
+      const params = new URLSearchParams({ limit: String(Math.min(limit, 50)) });
+      if (term) params.set('search', term);
+      const res = await fetch(`https://remotive.com/api/remote-jobs?${params.toString()}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.jobs ?? []) as Record<string, unknown>[];
+    })
+  );
 
-  // Si la búsqueda exacta de varias palabras no devuelve resultados, probamos con la primera palabra clave
-  if (rawList.length === 0 && query.trim().includes(' ')) {
-    const firstWord = query.trim().split(/\s+/)[0];
-    const fallbackParams = new URLSearchParams({
-      limit: String(Math.min(limit, 50)),
-      search: firstWord,
-    });
-    const fallbackRes = await fetch(
-      `https://remotive.com/api/remote-jobs?${fallbackParams.toString()}`
-    );
-    if (fallbackRes.ok) {
-      data = await fallbackRes.json();
-      rawList = data.jobs ?? [];
+  const seen = new Set<string>();
+  const merged: Record<string, unknown>[] = [];
+  for (const list of responses) {
+    for (const item of list) {
+      const id = String(item.id ?? '');
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        merged.push(item);
+      }
     }
   }
 
-  return rawList.slice(0, limit).map((item: Record<string, unknown>) => ({
+  return merged.slice(0, limit).map((item) => ({
     external_id: String(item.id ?? ''),
     source: 'remotive',
     title: String(item.title ?? 'Sin título'),
@@ -56,20 +62,26 @@ export async function fetchRemotiveJobs(query: string, limit = 20): Promise<RawJ
 export async function fetchArbeitnowJobs(
   query: string,
   location: string,
-  limit = 20
+  limit = 40
 ): Promise<RawJob[]> {
-  const res = await fetch('https://www.arbeitnow.com/api/job-board-api');
-  if (!res.ok) throw new Error(`Arbeitnow HTTP ${res.status}`);
-  const data = await res.json();
+  const pages = await Promise.all(
+    [1, 2].map(async (page) => {
+      const res = await fetch(`https://www.arbeitnow.com/api/job-board-api?page=${page}`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return (data.data ?? []) as Record<string, unknown>[];
+    })
+  );
 
+  const allItems = pages.flat();
   const terms = query
     .toLowerCase()
-    .split(/\s+/)
+    .split(/[\s,]+/)
     .filter(Boolean);
   const locTerm = location.trim().toLowerCase();
 
   const jobs: RawJob[] = [];
-  for (const item of data.data ?? []) {
+  for (const item of allItems) {
     const title = String(item.title ?? '');
     const desc = stripHtml(String(item.description ?? ''));
     let loc = String(item.location ?? 'Europa / Remoto');
@@ -191,4 +203,46 @@ export async function fetchJobicyJobs(query: string, limit = 20): Promise<RawJob
     url: String(item.url ?? ''),
     published_at: String(item.pubDate ?? ''),
   }));
+}
+
+export async function fetchRemoteOkJobs(query: string, limit = 40): Promise<RawJob[]> {
+  const res = await fetch('https://remoteok.com/api');
+  if (!res.ok) throw new Error(`RemoteOK HTTP ${res.status}`);
+  const data = (await res.json()) as Record<string, unknown>[];
+  const list = Array.isArray(data) ? data.slice(1) : [];
+
+  const terms = query
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+
+  const jobs: RawJob[] = [];
+  for (const item of list) {
+    const title = String(item.position ?? '');
+    if (!title) continue;
+    const desc = stripHtml(String(item.description ?? ''));
+    const tags = Array.isArray(item.tags) ? item.tags.join(' ') : '';
+    const haystack = `${title} ${desc} ${tags}`.toLowerCase();
+
+    if (terms.length > 0 && !terms.some((t) => haystack.includes(t))) continue;
+
+    const salMin = item.salary_min as number | undefined;
+    const salMax = item.salary_max as number | undefined;
+    const salary =
+      salMin && salMax ? `$${salMin.toLocaleString()} - $${salMax.toLocaleString()}` : '';
+
+    jobs.push({
+      external_id: String(item.id ?? item.url ?? ''),
+      source: 'remoteok',
+      title,
+      company: String(item.company ?? 'Empresa'),
+      location: String(item.location ?? 'Remoto'),
+      salary,
+      description: desc.slice(0, 2200),
+      url: String(item.url ?? ''),
+      published_at: String(item.date ?? ''),
+    });
+    if (jobs.length >= limit) break;
+  }
+  return jobs;
 }

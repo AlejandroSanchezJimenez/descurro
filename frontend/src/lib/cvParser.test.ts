@@ -6,6 +6,7 @@ import {
   extractSkills,
   extractYearsOfExperience,
   formatExperienceBadge,
+  isAboveUserLevel,
 } from './cvParser';
 
 describe('cvParser', () => {
@@ -41,15 +42,37 @@ describe('cvParser', () => {
     );
   });
 
-  it('detects language and modality accurately', () => {
+  it('detects language and modality accurately (including filtering out Dutch/German)', () => {
     expect(detectLanguage('Buscamos desarrollador con experiencia en React para trabajo remoto')).toBe(
       'es'
     );
     expect(detectLanguage('We are looking for a Frontend Engineer with React experience')).toBe(
       'en'
     );
+    expect(
+      detectLanguage('Wij zoeken een React ontwikkelaar met jaren ervaring voor het team van ons bedrijf')
+    ).toBe('other');
+    expect(
+      detectLanguage('Wir suchen einen Entwickler mit Erfahrung und Kenntnisse für unser Team')
+    ).toBe('other');
     expect(detectModality('Madrid (Remoto)', 'Fullstack')).toBe('remote');
     expect(detectModality('Berlin', 'On-site office role')).toBe('onsite');
+  });
+
+  it('blocks Senior / 8+ year jobs when CV is Mid (2 years)', () => {
+    const midCv = {
+      raw_text: 'Fullstack Developer con 2 años de experiencia profesional en React y TypeScript.',
+      seniority: 'mid',
+    };
+    expect(
+      isAboveUserLevel('Staff React Engineer', 'We require 8+ years of experience', midCv)
+    ).toBe(true);
+    expect(
+      isAboveUserLevel('Frontend Developer', 'At least 8 years of experience with React', midCv)
+    ).toBe(true);
+    expect(
+      isAboveUserLevel('Fullstack Developer (React)', 'Buscamos 2 años de experiencia', midCv)
+    ).toBe(false);
   });
 
   it('extracts skills including synonyms without English-word false positives', () => {

@@ -31,6 +31,7 @@ export function App() {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [languageFilter, setLanguageFilter] = useState<'all' | 'es' | 'en'>('all');
   const [modalityFilter, setModalityFilter] = useState<'all' | 'remote' | 'onsite'>('all');
+  const [onlyMyLevel, setOnlyMyLevel] = useState(true);
   const [lastSwipedId, setLastSwipedId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [inspectCompany, setInspectCompany] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export function App() {
     const [cvRes, pendRes, savedRes, appRes, intRes, offRes, discRes, settRes] =
       await Promise.all([
         api.getCv(),
-        api.getJobs('pending', minScore, sourceFilter, languageFilter, modalityFilter),
+        api.getJobs('pending', minScore, sourceFilter, languageFilter, modalityFilter, onlyMyLevel),
         api.getJobs('saved', 0, 'all'),
         api.getJobs('applied', 0, 'all'),
         api.getJobs('interview', 0, 'all'),
@@ -71,7 +72,7 @@ export function App() {
     ]);
     setDiscardedJobs(discRes.jobs);
     setSettings(settRes);
-  }, [minScore, sourceFilter, languageFilter, modalityFilter]);
+  }, [minScore, sourceFilter, languageFilter, modalityFilter, onlyMyLevel]);
 
   useEffect(() => {
     refreshAll().catch((e) => notify((e as Error).message));
@@ -83,14 +84,14 @@ export function App() {
       try {
         const [cvRes, settRes] = await Promise.all([api.getCv(), api.getSettings()]);
         const prefs = api.getSearchPrefs();
-        const defaultSources = ['remotive', 'arbeitnow', 'jobicy'];
+        const defaultSources = ['remotive', 'remoteok', 'arbeitnow', 'jobicy'];
         if (settRes.adzuna_app_id && settRes.adzuna_app_key_configured) {
           defaultSources.push('adzuna');
         }
         const sources = prefs?.sources?.length ? prefs.sources : defaultSources;
         const query = prefs?.query?.trim() || (cvRes.cv?.keywords.slice(0, 2).join(' ') ?? '');
         const location = prefs?.location ?? '';
-        const res = await api.syncJobs({ sources, query, location, limit: 20 });
+        const res = await api.syncJobs({ sources, query, location, limit: 40 });
         await refreshAll();
         if (res.added > 0) {
           notify(`¡${res.added} ofertas nuevas encontradas para tu CV!`);
@@ -314,10 +315,29 @@ export function App() {
               <option value="all">Portales: Todos</option>
               <option value="adzuna">Adzuna</option>
               <option value="remotive">Remotive</option>
+              <option value="remoteok">RemoteOK</option>
               <option value="arbeitnow">Arbeitnow</option>
               <option value="jobicy">Jobicy</option>
               <option value="manual">Manual</option>
             </select>
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                fontWeight: 600,
+              }}
+              title="Ocultar ofertas Senior o que pidan muchos más años que tu CV"
+            >
+              <input
+                type="checkbox"
+                checked={onlyMyLevel}
+                onChange={(e) => setOnlyMyLevel(e.target.checked)}
+              />
+              Solo mi nivel
+            </label>
             <button
               type="button"
               className="btn btn-secondary"

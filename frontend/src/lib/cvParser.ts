@@ -93,7 +93,9 @@ export function extractSkills(text: string): string[] {
 
 export function extractYearsOfExperience(text: string): number | null {
   const matches = [
-    ...text.matchAll(/(\d{1,2})\s*(?:[-–a]\s*\d{1,2})?\s*\+?\s*(?:años|years|yrs)(?:\s+de\s+experiencia|\s+of\s+experience)?/gi),
+    ...text.matchAll(
+      /(?:at\s+least\s+|minimum\s+|min\.?\s+|mínimo\s+)?(\d{1,2})\s*(?:[-–a]\s*\d{1,2})?\s*\+?\s*(?:años|years'?|yrs)(?:\s+de\s+experiencia|\s+of\s+experience)?/gi
+    ),
   ];
   if (matches.length === 0) return null;
   const nums = matches.map((m) => Number(m[1])).filter((n) => n > 0 && n <= 20);
@@ -103,7 +105,7 @@ export function extractYearsOfExperience(text: string): number | null {
 export function formatExperienceBadge(title: string, description: string): string | null {
   const full = `${title} ${description}`;
   const rangeMatch = full.match(
-    /(\d{1,2})\s*[-–a]\s*(\d{1,2})\s*(?:años|years|yrs)/i
+    /(\d{1,2})\s*[-–a]\s*(\d{1,2})\s*(?:años|years'?|yrs)/i
   );
   if (rangeMatch) {
     return `${rangeMatch[1]}–${rangeMatch[2]} años exp.`;
@@ -116,17 +118,67 @@ export function formatExperienceBadge(title: string, description: string): strin
   if (/\b(junior|jr\.|trainee|intern|prácticas|becario)\b/.test(lowered)) {
     return 'Junior (0–1 año)';
   }
-  if (/\b(senior|lead|staff|principal|architect)\b/.test(lowered)) {
+  if (/\b(senior|sr\.|staff|principal|lead|architect)\b/.test(lowered)) {
     return 'Senior (+5 años)';
   }
   return null;
 }
 
-export function detectLanguage(text: string): 'es' | 'en' {
+export function detectLanguage(text: string): 'es' | 'en' | 'other' {
   const lowered = ` ${text.toLowerCase()} `;
-  const esHits = (lowered.match(/\s(de|para|con|requisitos|experiencia|buscamos|trabajo|remoto|años|empresa)\s/g) ?? []).length;
-  const enHits = (lowered.match(/\s(the|and|with|for|requirements|experience|looking|remote|years|team)\s/g) ?? []).length;
+  const otherHits = (
+    lowered.match(
+      /\s(het|een|van|voor|met|wij|jaren|ervaring|ontwikkelaar|medewerker|werken|zoeken|und|für|mit|wir|suchen|jahre|erfahrung|entwickler|kenntnisse|aufgaben|nous|avec|pour|vous|recherche|expérience|ans)\s/g
+    ) ?? []
+  ).length;
+  const esHits = (
+    lowered.match(
+      /\s(de|para|con|requisitos|experiencia|buscamos|trabajo|remoto|años|empresa|desarrollador|conocimientos|valorable)\s/g
+    ) ?? []
+  ).length;
+  const enHits = (
+    lowered.match(
+      /\s(the|and|with|for|requirements|experience|looking|remote|years|team|you|will|we|are|developer|engineer)\s/g
+    ) ?? []
+  ).length;
+
+  if (otherHits >= 3 && otherHits > esHits && otherHits > enHits) {
+    return 'other';
+  }
+  if (esHits === 0 && enHits === 0) {
+    return 'other';
+  }
   return esHits >= enHits ? 'es' : 'en';
+}
+
+export function isAboveUserLevel(
+  jobTitle: string,
+  jobDesc: string,
+  cv: { raw_text: string; seniority: string } | null
+): boolean {
+  if (!cv) return false;
+  const cvSen = cv.seniority || 'mid';
+  if (cvSen === 'senior') return false;
+
+  const jobText = `${jobTitle} ${jobDesc}`;
+  const jobSen = detectSeniority(jobText);
+  const cvYears = extractYearsOfExperience(cv.raw_text) ?? (cvSen === 'junior' ? 1 : 2);
+  const jobYears = extractYearsOfExperience(jobText);
+
+  if (cvSen === 'junior') {
+    if (jobSen === 'senior') return true;
+    if (jobYears !== null && jobYears >= 3) return true;
+    return false;
+  }
+
+  // Mid (e.g. 2 years): block Senior/Staff/Principal titles or >= cvYears + 3 (e.g. >= 5 years)
+  if (/\b(senior|sr\.|staff|principal|lead|architect|head\s+of|vp)\b/i.test(jobTitle)) {
+    return true;
+  }
+  if (jobYears !== null && jobYears >= cvYears + 3) {
+    return true;
+  }
+  return false;
 }
 
 export function detectModality(location: string, text: string): 'remote' | 'onsite' {

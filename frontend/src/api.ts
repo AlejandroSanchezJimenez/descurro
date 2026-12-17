@@ -2,6 +2,7 @@ import {
   fetchAdzunaJobs,
   fetchArbeitnowJobs,
   fetchJobicyJobs,
+  fetchRemoteOkJobs,
   fetchRemotiveJobs,
   type RawJob,
 } from './lib/connectors';
@@ -9,6 +10,7 @@ import {
   detectLanguage,
   detectModality,
   extractTextFromFile,
+  isAboveUserLevel,
   parseCvText,
 } from './lib/cvParser';
 import { scoreJobAgainstCv } from './lib/matcher';
@@ -51,6 +53,15 @@ function writeJson<T>(key: string, value: T): void {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
+function jobSignature(title: string, company: string): string {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9áéíóúñ]+/g, ' ')
+      .trim();
+  return `${norm(company)}::${norm(title)}`;
+}
+
 function computeStats(jobs: JobOffer[]): JobStats {
   const stats: JobStats = {
     pending: 0,
@@ -86,8 +97,14 @@ function upsertRawJobs(rawList: RawJob[], cv: CvProfile | null): { added: number
 
   for (const raw of rawList) {
     if (!raw.url) continue;
+    // Ignorar ofertas en idiomas no soportados (holandés, alemán, francés, etc.)
+    if (detectLanguage(`${raw.title} ${raw.description}`) === 'other') continue;
+    const rawSig = jobSignature(raw.title, raw.company);
     const existingIdx = jobs.findIndex(
-      (j) => j.url === raw.url || (j.source === raw.source && j.external_id === raw.external_id)
+      (j) =>
+        j.url === raw.url ||
+        (j.source === raw.source && j.external_id === raw.external_id) ||
+        jobSignature(j.title, j.company) === rawSig
     );
     const scoreData = scoreJobAgainstCv(raw, cv);
 
@@ -169,19 +186,30 @@ export const api = {
     minScore = 0,
     source = 'all',
     language: 'all' | 'es' | 'en' = 'all',
-    modality: 'all' | 'remote' | 'onsite' = 'all'
+    modality: 'all' | 'remote' | 'onsite' = 'all',
+    onlyMyLevel = false
   ): Promise<{ jobs: JobOffer[]; stats: JobStats }> {
     const all = readJson<JobOffer[]>(KEYS.JOBS, []);
+    const cv = readJson<CvProfile | null>(KEYS.CV, null);
+    const seenSigs = new Set<string>();
     const filtered = all.filter((j) => {
       if (j.status !== status) return false;
       if (j.match_score < minScore) return false;
       if (source !== 'all' && j.source !== source) return false;
-      if (language !== 'all' && detectLanguage(`${j.title} ${j.description}`) !== language) {
+      const lang = detectLanguage(`${j.title} ${j.description}`);
+      if (lang === 'other') return false;
+      if (language !== 'all' && lang !== language) {
         return false;
       }
       if (modality !== 'all' && detectModality(j.location, j.description) !== modality) {
         return false;
       }
+      if (onlyMyLevel && status === 'pending' && isAboveUserLevel(j.title, j.description, cv)) {
+        return false;
+      }
+      const sig = jobSignature(j.title, j.company);
+      if (seenSigs.has(sig)) return false;
+      seenSigs.add(sig);
       return true;
     });
 
@@ -257,6 +285,8 @@ export const api = {
           fetched = await fetchArbeitnowJobs(query, payload.location, payload.limit);
         } else if (src === 'jobicy') {
           fetched = await fetchJobicyJobs(query, payload.limit);
+        } else if (src === 'remoteok') {
+          fetched = await fetchRemoteOkJobs(query, payload.limit);
         } else if (src === 'adzuna') {
           fetched = await fetchAdzunaJobs(
             query,
