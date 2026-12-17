@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="18" fill="#FF5A5F"/>
+  <!-- Back tilted card -->
+  <rect x="20" y="14" width="28" height="34" rx="6" transform="rotate(9 34 31)" fill="#FFE4E1" fill-opacity="0.45"/>
+  <!-- Front swipe card -->
+  <rect x="16" y="15" width="28" height="34" rx="6" transform="rotate(-6 30 32)" fill="#FFFFFF"/>
+  <!-- Check / spark inside card -->
+  <path d="M24 31.5L28.5 36L37 26.5" stroke="#FF5A5F" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
